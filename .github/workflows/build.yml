@@ -1,0 +1,42 @@
+name: Build Spinny firmware
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build
+        run: pio run
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spinny-Cardputer-ADV-firmware
+          path: dist/*.bin
+      - name: Publish "latest" release (main branch)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag -y || true
+          gh release create latest dist/*.bin \
+            --target "$GITHUB_SHA" \
+            --title "Spinny firmware (latest build)" \
+            --notes "Built automatically from ${GITHUB_SHA::7}. Copy Spinny-Cardputer-ADV.bin to your SD card and install it with M5Launcher. The -merged.bin file is the full image for M5Burner, the web flasher or esptool: write it at 0x0 (it replaces M5Launcher)."

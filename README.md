@@ -8,16 +8,20 @@ and optionally a gamepad. You turn the knob, and the paddle moves.
 
 ## Downloads
 
+Every push to `main` builds the firmware automatically and publishes it on the
+**[Releases page → Spinny firmware (latest build)](https://github.com/Revolution81/Spinny-ADV/releases/tag/latest)**.
+
 | File | Use it with | How |
 |---|---|---|
-| [`firmware/Spinny-ADV-v1.4-M5Launcher.bin`](firmware/Spinny-ADV-v1.4-M5Launcher.bin) | **M5Launcher** | Copy to the SD card → Launcher → SD → Install |
-| [`firmware/Spinny-ADV-v1.4-M5Burner.bin`](firmware/Spinny-ADV-v1.4-M5Burner.bin) | **M5Burner**, the web flasher or esptool | Full image. Flash at address **0x0**. |
+| `Spinny-Cardputer-ADV.bin` | **M5Launcher** | Copy to the SD card → Launcher → SD → Install |
+| `Spinny-Cardputer-ADV-merged.bin` | **M5Burner**, the web flasher or esptool | Full image. Write it at address **0x0**. It replaces M5Launcher. |
 
 ```
 Spinny-ADV/
-├─ firmware/       ← ready-to-flash .bin files (above)
 ├─ src/            ← firmware source (PlatformIO, Arduino framework)
 ├─ platformio.ini
+├─ tools/make_bins.py ← writes both .bin files into dist/ after every build
+├─ .github/workflows ← builds on GitHub and publishes the release
 ├─ dock/           ← 3D-printable dock: STL (knob right / knob left) + OpenSCAD source
 └─ docs/images/    ← screenshots
 ```
@@ -34,7 +38,7 @@ Spinny-ADV/
 
 ### With M5Launcher (recommended if you already use it)
 
-1. Copy `firmware/Spinny-ADV-v1.4-M5Launcher.bin` to the Cardputer's SD card. Any folder works.
+1. Download `Spinny-Cardputer-ADV.bin` from the [latest release](https://github.com/Revolution81/Spinny-ADV/releases/tag/latest) and copy it to the Cardputer's SD card. Any folder works.
 2. Start Launcher → **SD** → choose the file → **Install**. You can also upload it from your computer with Launcher's **WUI**.
 3. Launch it. Your settings and Bluetooth pairing are kept in flash between launches.
 4. To get back to Launcher, open **Settings (OPT) → Back to Launcher**.
@@ -43,7 +47,7 @@ Spinny-ADV/
 
 ### With M5Burner
 
-`firmware/Spinny-ADV-v1.4-M5Burner.bin` is a complete flash image that starts at address 0x0.
+`Spinny-Cardputer-ADV-merged.bin` (from the [latest release](https://github.com/Revolution81/Spinny-ADV/releases/tag/latest)) is a complete flash image that starts at address 0x0.
 In M5Burner, use **USER CUSTOM → Publish** to add it as your own firmware, then click **Burn**.
 Or use either of the methods below.
 
@@ -53,13 +57,14 @@ Or use either of the methods below.
 2. Connect it to the PC with a USB-C data cable.
 3. In **Chrome or Edge**, open <https://espressif.github.io/esptool-js/>.
 4. Click **Connect** and choose the USB/JTAG serial port.
-5. Under *Flash Address* enter **0x0** and pick `firmware/Spinny-ADV-v1.4-M5Burner.bin`.
+5. Under *Flash Address* enter **0x0** and pick `Spinny-Cardputer-ADV-merged.bin`.
 6. Click **Program**. When it finishes, switch the Cardputer off and on again.
 
 ### From source (PlatformIO)
 
-Open this repository's folder in VS Code with the PlatformIO extension, then click **Upload**.
-The library versions are pinned in `platformio.ini`.
+Open this repository's folder in VS Code with the PlatformIO extension, then click **Upload**,
+or run `pio run -t upload`. A plain `pio run` also writes both .bin files into `dist/`.
+The platform and library versions are pinned in `platformio.ini` to the exact ones Spinny was tested with.
 NimBLE-Arduino **2.6.0** is needed because 2.3.x doesn't build on Arduino core 4.
 
 ## 3. Pair with your PC (one time)
@@ -202,3 +207,7 @@ The knob drives the left stick's X axis, and the fire button is pad button A.
 [M5Cardputer](https://github.com/m5stack/M5Cardputer), [M5Unified](https://github.com/m5stack/M5Unified),
 [M5GFX](https://github.com/m5stack/M5GFX) and [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino),
 on the [pioarduino](https://github.com/pioarduino/platform-espressif32) ESP32 platform.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The dock model is covered by the same license.

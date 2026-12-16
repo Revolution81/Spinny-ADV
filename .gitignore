@@ -1,4 +1,4 @@
 .pio/
+dist/
 .vscode/
-*.pyc
 .DS_Store
