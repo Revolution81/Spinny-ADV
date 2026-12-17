@@ -97,10 +97,17 @@ You'll get a happy chime and hearts. After that, Spinny reconnects by itself whe
 
 | # | Name | Acts as | Use it for |
 |---|---|---|---|
-| 1 | MAME | Mouse spinner | Standalone MAME: Arkanoid, Arkanoid Returns, Tempest… |
-| 2 | RA Arcade | Mouse spinner | RetroArch with MAME / MAME 2003-Plus / FBNeo |
-| 3 | RA NES | Mouse spinner | RetroArch NES cores, Arkanoid (Vaus) controller |
+| 1 | Arcade | Mouse spinner | MAME, and RetroArch's MAME / MAME 2003-Plus / FBNeo cores: Arkanoid, Arkanoid Returns, Tempest… |
+| 2 | NES | Mouse spinner | RetroArch NES cores with the Arkanoid (Vaus) controller |
+| 3 | Atari | Mouse spinner | Atari 2600 paddle games in RetroArch's Stella core: Kaboom!, Breakout, Warlords… |
 | 4 | Arrows | Arrow keys | Games with no mouse support. Turning taps ←/→. |
+
+**Match paddle to screen** (in Settings, for mouse profiles) sets the sensitivity for you, so you don't have to guess:
+1. Start the game so you can see the paddle, then open Settings → **Match paddle to screen** and press **Enter**. The paddle jumps to the left wall.
+2. Hold **/** to walk the paddle right. Tap it for small steps; holding speeds up. **,** moves it back.
+3. Press **Enter** when it touches the right wall. One full turn of the knob now moves the paddle exactly wall to wall in that game.
+
+Do this once per profile.
 
 ### Everything in Settings (OPT)
 
@@ -108,7 +115,8 @@ You'll get a happy chime and hearts. After that, Spinny reconnects by itself whe
 |---|---|
 | Profile | Which profile is active |
 | Acts as | **Mouse spinner** (relative, like a real spinner), **Arrow keys**, or **Gamepad paddle** (absolute stick X; turn on *Gamepad device* first) |
-| Sensitivity / Knob range | Mouse counts for one full turn of the knob, or how much of the turn covers the stick's full range |
+| Sensitivity / Knob range | Mouse counts for one full turn of the knob (25–8000), or how much of the turn covers the stick's full range |
+| Match paddle to screen | Sets Sensitivity by walking the paddle from wall to wall (see above) |
 | Direction | Normal / reversed |
 | Spin axis | Mouse X or Y. Some games want vertical. |
 | Smoothing | 0–10. Higher is smoother but adds a little lag. |
@@ -132,35 +140,43 @@ Navigate with **; .** (up/down) and **, /** (change). **Enter** selects and **\`
 
 ## 5. Emulator setup
 
-### MAME (standalone)
+### Arcade: MAME, or RetroArch's MAME / FBNeo cores
 
-1. Turn on mouse input: in `mame.ini` set `mouse 1`. Alternatively, set `dial_device mouse` to use the mouse only for dial games.
-2. Start Arkanoid with Spinny on the **MAME** profile. 5 = coin, 1 = start, Space/G0 = fire.
-3. To fine-tune, press **Tab** → *Analog Controls* → Dial sensitivity, or use OPT + ; / . on Spinny.
+Use the **Arcade** profile, then run **Match paddle to screen** once.
 
-### RetroArch: arcade (MAME, MAME 2003-Plus, FBNeo)
+**Standalone MAME**
+1. Turn on mouse input: in `mame.ini` set `mouse 1`, or set `dial_device mouse` to use the mouse only for dial games.
+   Leave `multimouse` at `0`, so MAME treats Spinny and your PC mouse as one mouse.
+2. 5 = coin, 1 = start, Space/G0 = fire.
 
-1. Load Arkanoid with Spinny on the **RA Arcade** profile.
-2. If the paddle doesn't move:
-   * **Quick Menu → Core Options:** make sure mouse input is enabled. For MAME 2003-Plus, set *Mouse Device* to **mouse**.
-   * **Settings → Input → Port 1 Controls → Mouse Index:** try 0, 1, 2… until the paddle moves.
-     On Windows, setting **Settings → Drivers → Input** to **dinput** merges all mice, so index 0 always works.
-   * In windowed mode, press **F11** (Fn + number row) so RetroArch captures the mouse.
+**RetroArch (MAME, MAME 2003-Plus, FBNeo)**
 
-### RetroArch: NES Arkanoid (FCEUmm, Mesen or Nestopia)
+If the paddle doesn't move, or sits stuck against a wall, RetroArch is almost always reading your PC's own mouse instead of Spinny:
+1. **Settings → Input → Port 1 Controls → Mouse Index:** set it to the **same number** that works for Port 2 in the NES setup.
+   Arcade games read Port 1, while NES Arkanoid reads Port 2, which is why one can work and the other not.
+   You can also set **Settings → Drivers → Input** to **dinput** on Windows, which merges all mice into index 0.
+2. **Quick Menu → Core Options:** make sure mouse input is on. For MAME 2003-Plus, set *Mouse Device* to **mouse**.
+3. In windowed mode, press **F11** (Fn + number row) so RetroArch captures the mouse.
+4. **Quick Menu → Controls → Save Core Remap** keeps the setting for next time.
 
-1. Switch Spinny to the **RA NES** profile.
+### NES Arkanoid in RetroArch (FCEUmm, Mesen or Nestopia)
+
+1. Use the **NES** profile.
 2. Load *Arkanoid (USA)*. **Quick Menu → Controls → Port 2 Device Type → Arkanoid.**
-   *Auto* usually picks it for you. On the NES, the Vaus paddle plugs into controller port 2.
-3. Set the **Port 2 Mouse Index** to Spinny if needed, as above.
-4. Enter = Start, Space/G0 = fire.
-5. Tune OPT + ; / . until one full turn of the knob moves the paddle about wall to wall.
-   With Edge sync on, it stays lined up.
+   *Auto* usually picks it. On the NES, the Vaus paddle plugs into controller port 2.
+3. Set the **Port 2 Mouse Index** to Spinny if needed.
+4. Enter = Start, Space/G0 = fire. Run **Match paddle to screen** once.
 
-### Atari 2600 paddles (Stella), or anything that wants an analog stick
+### Atari 2600 paddles in RetroArch (Stella core)
 
-Turn on **Settings → Gamepad device** and re-pair. Then set a profile's **Acts as** to **Gamepad paddle**.
-The knob drives the left stick's X axis, and the fire button is pad button A.
+1. Use the **Atari** profile and the **Stella** core. The older Stella 2014 core doesn't take a mouse for paddles.
+2. **Quick Menu → Core Options → Paddle mouse sensitivity:** raise it, for example to 20.
+3. Run **Match paddle to screen**. In Kaboom! the "paddle" is the bucket row: walk it from wall to wall.
+4. Space/G0 = fire.
+
+If you prefer an absolute paddle, where the knob's position is the paddle's position: turn on
+**Settings → Gamepad device**, pair again, and set the profile's **Acts as** to **Gamepad paddle**.
+The knob then drives the left stick's X axis, with fire on pad button A.
 
 ---
 
@@ -174,7 +190,9 @@ The knob drives the left stick's X axis, and the fire button is pad button A.
 | Paddle drifts out of line with the knob | Keep *Edge sync* on, or hold **FN**, re-center the knob, and let go |
 | Wrong direction | OPT + i |
 | Paddle too fast or slow | OPT + ; / . (Sensitivity), or adjust sensitivity in the emulator |
+| Connected, but nothing moves after the PC or Spinny restarts | Fixed in v1.5. If it still happens, Spinny's pairing screen says *"Stuck? Remove + re-pair on PC"*. Remove "Spinny" from the PC's Bluetooth list and pair again. |
 | Won't reconnect after renaming or changing *Gamepad device* | Remove "Spinny" from the PC's Bluetooth list, then add it again |
+| Movement skips a little | Fixed in v1.5. If you still see it, raise *Smoothing* by 1–2. |
 | RetroArch: your real gamepad stopped being Player 1 | Turn *Gamepad device* off, or set Port 1's *Device Index* back to your gamepad |
 
 ---

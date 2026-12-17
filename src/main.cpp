@@ -42,6 +42,7 @@ static volatile bool  sClutch  = false;
 static volatile bool  sFire    = false;
 static volatile bool  sPaused  = true;  // no output while in menus / splash
 static volatile bool  sResetOut = true; // ask task to resync + release everything
+static volatile int32_t sInject = 0;    // mouse counts queued by the Match-paddle helper
 static uint8_t sPassMods = 0;
 static uint8_t sPassKeys[6] = { 0 };
 
@@ -142,7 +143,15 @@ static void knobTask(void*) {
                 lastBtn = 0; lastMods = 0; memset(lastKeys, 0, 6); lastPadX = 0; lastPadBtn = 0;
             }
 
-            if (!sPaused && hid::connected()) {
+            // Match-paddle helper: send queued counts (works while the menu is open)
+            int32_t inj = sInject;
+            if (inj != 0 && hid::ready()) {
+                int c = constrain((int)inj, -127, 127);
+                if (hid::mouse(0, P.axis ? 0 : c, P.axis ? c : 0)) {
+                    portENTER_CRITICAL(&mux); sInject -= c; portEXIT_CRITICAL(&mux);
+                }
+                lastOutPos = pos;
+            } else if (!sPaused && hid::ready()) {
                 float dpos = pos - lastOutPos;
                 lastOutPos = pos;
                 bool clutch = sClutch || !present;
@@ -171,15 +180,16 @@ static void knobTask(void*) {
                 }
 
                 if (P.mode == OUT_MOUSE) {
+                    if (fabsf(acc) > 2000) acc = copysignf(2000, acc);   // cap the backlog, never throw movement away
                     int mv8 = constrain((int)acc, -127, 127);
-                    acc -= mv8;
-                    if (fabsf(acc) > 400) acc = 0;
                     uint8_t btn = 0;
                     if (fire && P.fire == FIRE_MOUSE_L) btn |= 1;
                     if (fire && P.fire == FIRE_MOUSE_R) btn |= 2;
                     if (mv8 || btn != lastBtn) {
-                        hid::mouse(btn, P.axis ? 0 : mv8, P.axis ? mv8 : 0);
-                        lastBtn = btn;
+                        if (hid::mouse(btn, P.axis ? 0 : mv8, P.axis ? mv8 : 0)) {   // only count it if it went out
+                            acc -= mv8;
+                            lastBtn = btn;
+                        }
                     }
                 } else if (P.mode == OUT_KEYS) {
                     if (fabsf(acc) > 60) acc = copysignf(60, acc);
@@ -192,7 +202,7 @@ static void knobTask(void*) {
                     }
                     addKey(tapKey);
                     uint8_t btn = (fire && P.fire == FIRE_MOUSE_L) ? 1 : (fire && P.fire == FIRE_MOUSE_R) ? 2 : 0;
-                    if (btn != lastBtn) { hid::mouse(btn, 0, 0); lastBtn = btn; }
+                    if (btn != lastBtn && hid::mouse(btn, 0, 0)) lastBtn = btn;
                 } else {  // GAMEPAD paddle (absolute)
                     float range = constrain(P.sens, 20, 100) / 100.0f;
                     float x = (pos - 0.5f) / (range / 2) * dir;
@@ -200,11 +210,10 @@ static void knobTask(void*) {
                     if (clutch) px = lastPadX;
                     uint16_t pb = (fire && P.fire == FIRE_PAD_A) ? 1 : 0;
                     if (abs(px - lastPadX) > 40 || pb != lastPadBtn || now - lastPadSend > 250) {
-                        hid::gamepad(pb, px, 0);
-                        lastPadX = px; lastPadBtn = pb; lastPadSend = now;
+                        if (hid::gamepad(pb, px, 0)) { lastPadX = px; lastPadBtn = pb; lastPadSend = now; }
                     }
                     uint8_t btn = (fire && P.fire == FIRE_MOUSE_L) ? 1 : (fire && P.fire == FIRE_MOUSE_R) ? 2 : 0;
-                    if (btn != lastBtn) { hid::mouse(btn, 0, 0); lastBtn = btn; }
+                    if (btn != lastBtn && hid::mouse(btn, 0, 0)) lastBtn = btn;
                 }
 
                 // fire as a keyboard key?
@@ -213,8 +222,7 @@ static void knobTask(void*) {
                     addKey(fireKeyCode(P.fire));
                 }
                 if (mods != lastMods || memcmp(keys, lastKeys, 6) != 0) {
-                    hid::keyboard(mods, keys);
-                    lastMods = mods; memcpy(lastKeys, keys, 6);
+                    if (hid::keyboard(mods, keys)) { lastMods = mods; memcpy(lastKeys, keys, 6); }
                 }
             } else {
                 lastOutPos = pos;
@@ -273,7 +281,7 @@ static bool hit(char c) { return kNow.down[(uint8_t)c] && !kPrev.down[(uint8_t)c
 #define EDGE(f) (kNow.f && !kPrev.f)
 
 // ---------------------------------------------------------------- app state
-enum Screen { SCR_SPLASH, SCR_HOME, SCR_MENU, SCR_CALIB, SCR_TEXT, SCR_CONFIRM, SCR_HELP };
+enum Screen { SCR_SPLASH, SCR_HOME, SCR_MENU, SCR_CALIB, SCR_TEXT, SCR_CONFIRM, SCR_HELP, SCR_MATCH };
 static Screen scr = SCR_SPLASH;
 static uint32_t scrSince = 0;
 static bool wasConnected = false;
@@ -297,7 +305,10 @@ static Profile& prof() { return S.prof[S.active]; }
 static void stepSens(int d) {
     Profile& p = prof();
     if (p.mode == OUT_GAMEPAD) p.sens = constrain((int)p.sens + d * 5, 20, 100);
-    else p.sens = constrain((int)p.sens + d * 25, 25, 3000);
+    else {
+        int step = max(10, (int)p.sens / 10 / 10 * 10);      // ~10 % per press
+        p.sens = constrain((int)p.sens + d * step, 25, 8000);
+    }
     markDirty();
 }
 
@@ -338,7 +349,7 @@ static void bootLauncher() {
 // ---------------------------------------------------------------- menu
 enum ItemId {
     IT_PROFILE, IT_OUTPUT, IT_SENS, IT_DIR, IT_AXIS, IT_SMOOTH, IT_JITTER, IT_EDGE, IT_FIRE, IT_PASS,
-    IT_CALIB, IT_RENAME_PROF, IT_RESET_PROF,
+    IT_MATCH, IT_CALIB, IT_RENAME_PROF, IT_RESET_PROF,
     IT_BRIGHT, IT_VOLUME, IT_THEME, IT_DIM, IT_ANIM,
     IT_BTNAME, IT_PADDEV, IT_FORGET, IT_HELP, IT_FACTORY, IT_LAUNCHER, IT_EXIT
 };
@@ -349,7 +360,9 @@ static int itemCount = 0;
 static void buildMenu() {
     itemCount = 0;
     auto add = [](ItemId i) { items[itemCount++] = i; };
-    add(IT_PROFILE); add(IT_OUTPUT); add(IT_SENS); add(IT_DIR);
+    add(IT_PROFILE); add(IT_OUTPUT); add(IT_SENS);
+    if (prof().mode == OUT_MOUSE) add(IT_MATCH);
+    add(IT_DIR);
     if (prof().mode == OUT_MOUSE) add(IT_AXIS);
     add(IT_SMOOTH); add(IT_JITTER);
     if (prof().mode != OUT_GAMEPAD) add(IT_EDGE);
@@ -369,6 +382,7 @@ static const char* itemLabel(ItemId i) {
         case IT_SMOOTH:  return "Smoothing";     case IT_JITTER: return "Jitter filter";
         case IT_EDGE:    return "Edge sync";     case IT_FIRE: return "Fire button";
         case IT_PASS:    return "Keys to PC";    case IT_CALIB: return "Calibrate knob";
+        case IT_MATCH:   return "Match paddle to screen";
         case IT_RENAME_PROF: return "Rename profile"; case IT_RESET_PROF: return "Reset profile";
         case IT_BRIGHT:  return "Brightness";    case IT_VOLUME: return "Sound";
         case IT_THEME:   return "Theme";         case IT_DIM: return "Screen dim";
@@ -467,6 +481,7 @@ static void exitMenu() {
 static void itemActivate(ItemId i) {
     switch (i) {
         case IT_CALIB:       go(SCR_CALIB); break;
+        case IT_MATCH:       go(SCR_MATCH); break;
         case IT_RENAME_PROF: openText(TXT_PROFNAME); break;
         case IT_BTNAME:      openText(TXT_BTNAME); break;
         case IT_RESET_PROF:  cfWhat = CF_RESET_PROF; go(SCR_CONFIRM); break;
@@ -581,6 +596,78 @@ static void drawCalib(uint32_t now) {
         S.calMin = mn + 15; S.calMax = mx - 15;   // tiny margin so the ends are reachable
         markDirty(); sfx(4); toastf("Calibrated!"); go(SCR_MENU);
     } else if (EDGE(back)) go(SCR_MENU);
+}
+
+
+// "Match paddle to screen": push the paddle to the left wall, let the user walk it to the
+// right wall with the arrow keys, and use the number of counts that took as the sensitivity.
+static void injectCounts(int32_t c) { portENTER_CRITICAL(&mux); sInject += c; portEXIT_CRITICAL(&mux); }
+
+static void drawMatch(uint32_t now) {
+    static int stage = 0;          // 0 = intro, 1 = walking right
+    static int32_t total = 0;
+    static uint32_t session = 0, lastStep = 0, heldSince = 0;
+    if (session != scrSince) { session = scrSince; stage = 0; total = 0; }
+
+    background(now);
+    header("Match paddle");
+    bool ready = hid::ready();
+    spinny(40, 76, 26, (stage ? (min((int)total, 3000) / 3000.0f) * 270 - 135 : 0), stage ? 1 : 0,
+           ready ? MOOD_HAPPY : MOOD_CONFUSED, false);
+    cv.fillRoundRect(78, 22, 156, 94, 8, C_PANEL());
+    cv.setFont(&fonts::Font2);
+    cv.setTextDatum(top_left);
+    cv.setTextColor(C_TEXT());
+    char b[40];
+    if (!ready) {
+        cv.drawString("Connect to your PC", 86, 28);
+        cv.drawString("first, then come", 86, 44);
+        cv.drawString("back here.", 86, 60);
+    } else if (stage == 0) {
+        cv.drawString("1. Start your game", 86, 28);
+        cv.drawString("   so the paddle shows", 86, 44);
+        cv.drawString("2. Press ENTER: it", 86, 62);
+        cv.drawString("   goes to the left wall", 86, 78);
+    } else {
+        cv.drawString("Hold / to move right", 86, 28);
+        cv.drawString(", moves back left", 86, 44);
+        cv.drawString("ENTER at right wall", 86, 62);
+        cv.setTextColor(C_ACC2());
+        snprintf(b, sizeof(b), "%ld counts", (long)total);
+        cv.drawString(b, 86, 84);
+    }
+    footer(stage ? "/ right  , left  ENTER done  ` quit" : "ENTER start   ` cancel");
+    push();
+
+    if (EDGE(back) && !kNow.down['/'] && !kNow.down[',']) { injectCounts(-sInject); go(SCR_MENU); return; }
+    if (!ready) return;
+    if (stage == 0) {
+        if (EDGE(enter)) {
+            injectCounts(-6000);   // pin the paddle against the left wall
+            stage = 1; total = 0; sfx(4);
+        }
+        return;
+    }
+    // walking: tap = small step, hold = speeds up
+    bool r = kNow.down['/'] || kNow.right, l = kNow.down[','] || kNow.left;
+    if ((r || l) && !(kPrev.down['/'] || kPrev.right || kPrev.down[','] || kPrev.left)) { heldSince = now; lastStep = 0; }
+    if (r || l) {
+        uint32_t held = now - heldSince;
+        int step = held > 2000 ? 60 : held > 800 ? 25 : 8;
+        if (now - lastStep >= 40) {
+            lastStep = now;
+            int d = r ? step : -step;
+            if (total + d < 0) d = -total;
+            total += d;
+            injectCounts(d);
+        }
+    }
+    if (EDGE(enter) && total > 20) {
+        prof().sens = constrain((int)total, 25, 8000);
+        markDirty(); sfx(1);
+        toastf("Sensitivity set: %d", prof().sens);
+        go(SCR_MENU);
+    }
 }
 
 static void drawText(uint32_t now) {
@@ -780,7 +867,8 @@ void loop() {
     if (now - lastAdvCheck > 2000) { lastAdvCheck = now; hid::ensureAdvertising(); }
 
     // connection events
-    bool conn = hid::connected();
+    hid::maintain();
+    bool conn = hid::ready();
     if (conn != wasConnected) {
         wasConnected = conn;
         sResetOut = true;
@@ -803,6 +891,7 @@ void loop() {
     v.pos = sPos; v.speed = sSpeed; v.batt = battPct; v.prof = &prof();
     v.btName = S.btName; v.bonds = hid::bondCount(); v.now = now; v.mascotAnim = S.mascotAnim;
     v.advertising = hid::advertising(); v.btAddr = hid::address();
+    v.linking = hid::connected() && !conn; v.linkSecs = hid::linkSecs();
 
     switch (scr) {
         case SCR_SPLASH:
@@ -815,6 +904,7 @@ void loop() {
             break;
         case SCR_MENU:    menuKeys(); if (scr == SCR_MENU) drawMenu(now); break;
         case SCR_CALIB:   drawCalib(now); break;
+        case SCR_MATCH:   drawMatch(now); break;
         case SCR_TEXT:    drawText(now); break;
         case SCR_CONFIRM: drawConfirm(now); break;
         case SCR_HELP:    drawHelp(now); break;

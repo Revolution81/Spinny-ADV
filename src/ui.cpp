@@ -200,7 +200,7 @@ void statusBar(const View& v) {
     cv.setFont(&fonts::Font0);
     cv.setTextDatum(middle_left);
     cv.setTextColor(v.connected ? cTEXT : cDIM);
-    cv.drawString(v.connected ? "Connected" : "Waiting...", 18, 8);
+    cv.drawString(v.connected ? "Connected" : v.linking ? "Connecting" : "Waiting...", 18, 8);
     if (v.prof) {
         char buf[24];
         snprintf(buf, sizeof(buf), "%s", v.prof->name);
@@ -277,6 +277,9 @@ void drawPairing(const View& v) {
     if (!v.knobPresent) {
         cv.setTextColor(cCHEEK);
         cv.drawString("Plug knob into Grove port", cx + cw / 2, cy + ch - 5);
+    } else if (v.linking) {
+        cv.setTextColor(v.linkSecs > 10 ? cCHEEK : cACC2);
+        cv.drawString(v.linkSecs > 10 ? "Stuck? Remove + re-pair on PC" : "PC found, connecting...", cx + cw / 2, cy + ch - 5);
     } else if (!v.advertising) {
         cv.setTextColor(cCHEEK);
         cv.drawString("Bluetooth not broadcasting!", cx + cw / 2, cy + ch - 5);

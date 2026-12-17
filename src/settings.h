@@ -41,7 +41,7 @@ struct Settings {
     char     btName[20];
 };
 
-static const uint16_t SETTINGS_MAGIC = 0x5B05;
+static const uint16_t SETTINGS_MAGIC = 0x5B06;
 static const uint16_t DIM_SECS[] = { 0, 30, 60, 120, 300 };
 static const char* const DIM_NAMES[] = { "Never", "30 s", "1 min", "2 min", "5 min" };
 static const int DIM_COUNT = 5;
@@ -50,10 +50,10 @@ inline Profile presetProfile(int i) {
     Profile p{};
     switch (i) {
         default:
-        case 0: strcpy(p.name, "MAME");      p.mode = OUT_MOUSE;   p.sens = 700; p.fire = FIRE_MOUSE_L; break;
-        case 1: strcpy(p.name, "RA Arcade"); p.mode = OUT_MOUSE;   p.sens = 700; p.fire = FIRE_MOUSE_L; break;
-        case 2: strcpy(p.name, "RA NES");    p.mode = OUT_MOUSE;   p.sens = 450; p.fire = FIRE_MOUSE_L; break;
-        case 3: strcpy(p.name, "Arrows");    p.mode = OUT_KEYS;    p.sens = 120; p.fire = FIRE_KEY_SPACE; break;
+        case 0: strcpy(p.name, "Arcade");  p.mode = OUT_MOUSE; p.sens = 900;  p.fire = FIRE_MOUSE_L;   break;  // MAME + RetroArch arcade cores
+        case 1: strcpy(p.name, "NES");     p.mode = OUT_MOUSE; p.sens = 450;  p.fire = FIRE_MOUSE_L;   break;  // Arkanoid (Vaus) controller
+        case 2: strcpy(p.name, "Atari");   p.mode = OUT_MOUSE; p.sens = 1600; p.fire = FIRE_MOUSE_L;   break;  // 2600 paddles: Kaboom, Breakout...
+        case 3: strcpy(p.name, "Arrows");  p.mode = OUT_KEYS;  p.sens = 120;  p.fire = FIRE_KEY_SPACE; break;
     }
     p.invert = 0; p.smooth = 4; p.jitter = 6; p.edgeSync = 1; p.axis = 0; p.passthru = 1;
     return p;
@@ -77,7 +77,21 @@ inline void loadSettings(Settings& s) {
     if (n == sizeof(s) && s.magic == 0x5B04) {
         // v1.3 -> v1.4: knob direction was flipped in firmware, so clear old "Reversed" flags
         for (auto& p : s.prof) p.invert = 0;
+        s.magic = 0x5B05;
+    }
+    if (n == sizeof(s) && s.magic == 0x5B05) {
+        // v1.4 -> v1.5: profiles become Arcade / NES / Atari / Arrows.
+        // Keep what the user tuned: old MAME -> Arcade, old RA NES -> NES, Arrows stays.
+        Profile old[NUM_PROFILES];
+        memcpy(old, s.prof, sizeof(old));
+        s.prof[0] = old[0]; if (!strcmp(old[0].name, "MAME"))   strcpy(s.prof[0].name, "Arcade");
+        s.prof[1] = old[2]; if (!strcmp(old[2].name, "RA NES")) strcpy(s.prof[1].name, "NES");
+        s.prof[2] = presetProfile(2);
+        s.prof[3] = old[3];
+        static const uint8_t remap[NUM_PROFILES] = { 0, 0, 1, 3 };
+        s.active = remap[s.active % NUM_PROFILES];
         s.magic = SETTINGS_MAGIC;
+        Preferences w; w.begin("spinny", false); w.putBytes("cfg", &s, sizeof(s)); w.end();
     }
     if (n != sizeof(s) || s.magic != SETTINGS_MAGIC) defaultSettings(s);
     if (s.active >= NUM_PROFILES) s.active = 0;

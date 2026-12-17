@@ -24,6 +24,8 @@ struct View {
     bool  mascotAnim  = true;
     bool  advertising = false;
     const char* btAddr = "";
+    bool  linking     = false;   // PC connected, link not secured yet
+    uint32_t linkSecs = 0;
 };
 
 enum Mood { MOOD_HAPPY, MOOD_EXCITED, MOOD_CONFUSED, MOOD_SAD, MOOD_SLEEPY };

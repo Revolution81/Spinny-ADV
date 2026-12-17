@@ -41,10 +41,37 @@ NimBLECharacteristic* gMouse  = nullptr;
 NimBLECharacteristic* gKeys   = nullptr;
 NimBLECharacteristic* gPad    = nullptr;
 
-void notify(NimBLECharacteristic* c, const uint8_t* data, size_t len) {
-    if (!c || !gServer || gServer->getConnectedCount() == 0) return;
-    c->setValue(data, len);
-    c->notify();
+volatile uint16_t gConn      = BLE_HS_CONN_HANDLE_NONE;
+volatile bool     gEncrypted = false;
+volatile uint32_t gConnAt    = 0;
+bool gAskedSecurity = false, gParamsSet = false;
+
+class ServerCB : public NimBLEServerCallbacks {
+    void onConnect(NimBLEServer*, NimBLEConnInfo& ci) override {
+        gConn = ci.getConnHandle();
+        gEncrypted = ci.isEncrypted();
+        gConnAt = millis();
+        gAskedSecurity = false; gParamsSet = false;
+    }
+    void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override {
+        gConn = BLE_HS_CONN_HANDLE_NONE;
+        gEncrypted = false;
+    }
+    void onAuthenticationComplete(NimBLEConnInfo& ci) override {
+        if (ci.isEncrypted()) gEncrypted = true;
+    }
+};
+ServerCB gServerCB;
+
+// Send the report straight to the connected PC.
+// (The plain notify() only reaches peers the stack thinks are subscribed, and it sends
+//  whatever value is current when the radio gets to it, so quick reports could overwrite
+//  each other and, after a reconnect, nothing at all might go out.)
+bool send(NimBLECharacteristic* c, const uint8_t* data, size_t len) {
+    uint16_t h = gConn;
+    if (!c || h == BLE_HS_CONN_HANDLE_NONE || !gEncrypted) return false;
+    c->setValue(data, len);                 // keeps reads by the PC consistent
+    return c->notify(data, len, h);
 }
 
 }  // namespace
@@ -58,6 +85,7 @@ void begin(const char* name, bool withGamepad) {
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
 
     gServer = NimBLEDevice::createServer();
+    gServer->setCallbacks(&gServerCB, false);
     gServer->advertiseOnDisconnect(true);
 
     gHid   = new NimBLEHIDDevice(gServer);
@@ -86,6 +114,26 @@ void begin(const char* name, bool withGamepad) {
 
 bool connected() { return gServer && gServer->getConnectedCount() > 0; }
 
+bool ready() { return connected() && gEncrypted; }
+
+uint32_t linkSecs() { return connected() ? (millis() - gConnAt) / 1000 : 0; }
+
+void maintain() {
+    if (!connected()) return;
+    uint16_t h = gConn;
+    if (h == BLE_HS_CONN_HANDLE_NONE) return;
+    // A paired PC normally encrypts the link itself right away; if it hasn't, ask it to.
+    if (!gEncrypted && !gAskedSecurity && millis() - gConnAt > 3000) {
+        gAskedSecurity = true;
+        NimBLEDevice::startSecurity(h);
+    }
+    // Ask for a short connection interval (7.5-15 ms) for smoother movement.
+    if (gEncrypted && !gParamsSet && millis() - gConnAt > 1500) {
+        gParamsSet = true;
+        gServer->updateConnParams(h, 6, 12, 0, 300);
+    }
+}
+
 bool advertising() { return gServer && NimBLEDevice::getAdvertising()->isAdvertising(); }
 
 void ensureAdvertising() {
@@ -108,21 +156,21 @@ void setBattery(uint8_t pct) {
     if (gHid) gHid->setBatteryLevel(pct, connected());
 }
 
-void mouse(uint8_t buttons, int8_t dx, int8_t dy) {
+bool mouse(uint8_t buttons, int8_t dx, int8_t dy) {
     uint8_t r[4] = { buttons, (uint8_t)dx, (uint8_t)dy, 0 };
-    notify(gMouse, r, sizeof(r));
+    return send(gMouse, r, sizeof(r));
 }
 
-void keyboard(uint8_t modifiers, const uint8_t keys[6]) {
+bool keyboard(uint8_t modifiers, const uint8_t keys[6]) {
     uint8_t r[8] = { modifiers, 0, keys[0], keys[1], keys[2], keys[3], keys[4], keys[5] };
-    notify(gKeys, r, sizeof(r));
+    return send(gKeys, r, sizeof(r));
 }
 
-void gamepad(uint16_t buttons, int16_t x, int16_t y) {
+bool gamepad(uint16_t buttons, int16_t x, int16_t y) {
     uint8_t r[6] = { (uint8_t)(buttons & 0xFF), (uint8_t)(buttons >> 8),
                      (uint8_t)(x & 0xFF), (uint8_t)((uint16_t)x >> 8),
                      (uint8_t)(y & 0xFF), (uint8_t)((uint16_t)y >> 8) };
-    notify(gPad, r, sizeof(r));
+    return send(gPad, r, sizeof(r));
 }
 
 }  // namespace hid
