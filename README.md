@@ -88,7 +88,7 @@ You'll get a happy chime and hearts. After that, Spinny reconnects by itself whe
 | **OPT** (tap) | Open settings |
 | **OPT + ; / .** | Sensitivity up / down, live while you play |
 | **OPT + , / /** | Previous / next profile |
-| **OPT + 1…4** | Jump to profile 1–4 |
+| **OPT + 1…3** | Jump to profile 1–3 |
 | **OPT + i** | Reverse the knob direction |
 | **FN** (hold by itself) | *Clutch.* Knob movement isn't sent, so you can re-center the knob. |
 | Every other key | Typed on the PC. Enter = Start, 5 = Coin, 1 = 1P Start, Fn+\` = Esc, Fn + number row = F1–F12 |
@@ -100,7 +100,8 @@ You'll get a happy chime and hearts. After that, Spinny reconnects by itself whe
 | 1 | Arcade | Mouse spinner | MAME, and RetroArch's MAME / MAME 2003-Plus / FBNeo cores: Arkanoid, Arkanoid Returns, Tempest… |
 | 2 | NES | Mouse spinner | RetroArch NES cores with the Arkanoid (Vaus) controller |
 | 3 | Atari | Mouse spinner | Atari 2600 paddle games in RetroArch's Stella core: Kaboom!, Breakout, Warlords… |
-| 4 | Arrows | Arrow keys | Games with no mouse support. Turning taps ←/→. |
+
+Any profile can also act as **arrow keys** for games with no mouse support: Settings → **Acts as → Arrow keys**. Turning the knob then taps ← / →.
 
 **Match paddle to screen** (in Settings, for mouse profiles) sets the sensitivity for you, so you don't have to guess:
 1. Start the game so you can see the paddle, then open Settings → **Match paddle to screen** and press **Enter**. The paddle jumps to the left wall.

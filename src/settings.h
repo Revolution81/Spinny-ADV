@@ -25,7 +25,7 @@ struct Profile {
     uint8_t  passthru;   // Cardputer keys act as a PC keyboard
 };
 
-static const int NUM_PROFILES = 4;
+static const int NUM_PROFILES = 3;   // Arcade, NES, Atari (any of them can act as arrow keys)
 
 struct Settings {
     uint16_t magic;
@@ -41,7 +41,17 @@ struct Settings {
     char     btName[20];
 };
 
-static const uint16_t SETTINGS_MAGIC = 0x5B06;
+// Layout used by v1.0-v1.5, which had 4 profiles. Only read when upgrading.
+struct SettingsV6 {
+    uint16_t magic;
+    uint8_t  active;
+    Profile  prof[4];
+    uint16_t calMin, calMax;
+    uint8_t  brightness, volume, theme, dim, mascotAnim, padDevice;
+    char     btName[20];
+};
+
+static const uint16_t SETTINGS_MAGIC = 0x5B07;
 static const uint16_t DIM_SECS[] = { 0, 30, 60, 120, 300 };
 static const char* const DIM_NAMES[] = { "Never", "30 s", "1 min", "2 min", "5 min" };
 static const int DIM_COUNT = 5;
@@ -53,7 +63,6 @@ inline Profile presetProfile(int i) {
         case 0: strcpy(p.name, "Arcade");  p.mode = OUT_MOUSE; p.sens = 900;  p.fire = FIRE_MOUSE_L;   break;  // MAME + RetroArch arcade cores
         case 1: strcpy(p.name, "NES");     p.mode = OUT_MOUSE; p.sens = 450;  p.fire = FIRE_MOUSE_L;   break;  // Arkanoid (Vaus) controller
         case 2: strcpy(p.name, "Atari");   p.mode = OUT_MOUSE; p.sens = 1600; p.fire = FIRE_MOUSE_L;   break;  // 2600 paddles: Kaboom, Breakout...
-        case 3: strcpy(p.name, "Arrows");  p.mode = OUT_KEYS;  p.sens = 120;  p.fire = FIRE_KEY_SPACE; break;
     }
     p.invert = 0; p.smooth = 4; p.jitter = 6; p.edgeSync = 1; p.axis = 0; p.passthru = 1;
     return p;
@@ -70,30 +79,49 @@ inline void defaultSettings(Settings& s) {
 }
 
 inline void loadSettings(Settings& s) {
+    static uint8_t raw[sizeof(SettingsV6) > sizeof(Settings) ? sizeof(SettingsV6) : sizeof(Settings)];
     Preferences p;
     p.begin("spinny", true);
-    size_t n = p.getBytes("cfg", &s, sizeof(s));
+    size_t n = p.getBytes("cfg", raw, sizeof(raw));
     p.end();
-    if (n == sizeof(s) && s.magic == 0x5B04) {
-        // v1.3 -> v1.4: knob direction was flipped in firmware, so clear old "Reversed" flags
-        for (auto& p : s.prof) p.invert = 0;
-        s.magic = 0x5B05;
+
+    if (n == sizeof(Settings) && ((Settings*)raw)->magic == SETTINGS_MAGIC) {
+        memcpy(&s, raw, sizeof(s));
+    } else if (n == sizeof(SettingsV6)) {
+        // Upgrade from v1.0-v1.5 (4 profiles), keeping everything the user tuned.
+        SettingsV6 o;
+        memcpy(&o, raw, sizeof(o));
+        bool ok = true;
+        if (o.magic == 0x5B04) {                 // v1.3: knob direction was flipped in v1.4
+            for (auto& q : o.prof) q.invert = 0;
+            o.magic = 0x5B05;
+        }
+        Profile arcade, nes, atari;
+        if (o.magic == 0x5B05) {                 // v1.4: MAME, RA Arcade, RA NES, Arrows
+            arcade = o.prof[0]; if (!strcmp(arcade.name, "MAME"))   strcpy(arcade.name, "Arcade");
+            nes    = o.prof[2]; if (!strcmp(nes.name, "RA NES"))    strcpy(nes.name, "NES");
+            atari  = presetProfile(2);
+            static const uint8_t remap[4] = { 0, 0, 1, 0 };
+            o.active = remap[o.active & 3];
+        } else if (o.magic == 0x5B06) {          // v1.5: Arcade, NES, Atari, Arrows
+            arcade = o.prof[0]; nes = o.prof[1]; atari = o.prof[2];
+            if (o.active > 2) o.active = 0;
+        } else ok = false;
+
+        if (ok) {
+            memset(&s, 0, sizeof(s));
+            s.magic = SETTINGS_MAGIC;
+            s.active = o.active;
+            s.prof[0] = arcade; s.prof[1] = nes; s.prof[2] = atari;
+            s.calMin = o.calMin; s.calMax = o.calMax;
+            s.brightness = o.brightness; s.volume = o.volume; s.theme = o.theme;
+            s.dim = o.dim; s.mascotAnim = o.mascotAnim; s.padDevice = o.padDevice;
+            memcpy(s.btName, o.btName, sizeof(s.btName));
+            Preferences w; w.begin("spinny", false); w.putBytes("cfg", &s, sizeof(s)); w.end();
+        } else defaultSettings(s);
+    } else {
+        defaultSettings(s);
     }
-    if (n == sizeof(s) && s.magic == 0x5B05) {
-        // v1.4 -> v1.5: profiles become Arcade / NES / Atari / Arrows.
-        // Keep what the user tuned: old MAME -> Arcade, old RA NES -> NES, Arrows stays.
-        Profile old[NUM_PROFILES];
-        memcpy(old, s.prof, sizeof(old));
-        s.prof[0] = old[0]; if (!strcmp(old[0].name, "MAME"))   strcpy(s.prof[0].name, "Arcade");
-        s.prof[1] = old[2]; if (!strcmp(old[2].name, "RA NES")) strcpy(s.prof[1].name, "NES");
-        s.prof[2] = presetProfile(2);
-        s.prof[3] = old[3];
-        static const uint8_t remap[NUM_PROFILES] = { 0, 0, 1, 3 };
-        s.active = remap[s.active % NUM_PROFILES];
-        s.magic = SETTINGS_MAGIC;
-        Preferences w; w.begin("spinny", false); w.putBytes("cfg", &s, sizeof(s)); w.end();
-    }
-    if (n != sizeof(s) || s.magic != SETTINGS_MAGIC) defaultSettings(s);
     if (s.active >= NUM_PROFILES) s.active = 0;
     if (s.calMax <= s.calMin + 200) { s.calMin = 40; s.calMax = 2460; }
 }

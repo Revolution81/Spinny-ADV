@@ -12,7 +12,7 @@
     OPT (tap)           open settings
     OPT + ; / .         sensitivity up / down
     OPT + , / /         previous / next profile
-    OPT + 1..4          jump to profile 1..4
+    OPT + 1..3          jump to profile 1..3
     OPT + i             invert direction
     FN (hold alone)     clutch: knob moves are not sent (re-centre the knob)
 */
