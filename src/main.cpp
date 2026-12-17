@@ -12,7 +12,7 @@
     OPT (tap)           open settings
     OPT + ; / .         sensitivity up / down
     OPT + , / /         previous / next profile
-    OPT + 1..3          jump to profile 1..3
+    OPT + 1..8          jump to profile 1..8
     OPT + i             invert direction
     FN (hold alone)     clutch: knob moves are not sent (re-centre the knob)
 */
@@ -349,7 +349,7 @@ static void bootLauncher() {
 // ---------------------------------------------------------------- menu
 enum ItemId {
     IT_PROFILE, IT_OUTPUT, IT_SENS, IT_DIR, IT_AXIS, IT_SMOOTH, IT_JITTER, IT_EDGE, IT_FIRE, IT_PASS,
-    IT_MATCH, IT_CALIB, IT_RENAME_PROF, IT_RESET_PROF,
+    IT_MATCH, IT_CALIB, IT_RENAME_PROF, IT_ADD_PROF, IT_DEL_PROF, IT_RESET_PROF,
     IT_BRIGHT, IT_VOLUME, IT_THEME, IT_DIM, IT_ANIM,
     IT_BTNAME, IT_PADDEV, IT_FORGET, IT_HELP, IT_FACTORY, IT_LAUNCHER, IT_EXIT
 };
@@ -366,7 +366,8 @@ static void buildMenu() {
     if (prof().mode == OUT_MOUSE) add(IT_AXIS);
     add(IT_SMOOTH); add(IT_JITTER);
     if (prof().mode != OUT_GAMEPAD) add(IT_EDGE);
-    add(IT_FIRE); add(IT_PASS); add(IT_CALIB); add(IT_RENAME_PROF); add(IT_RESET_PROF);
+    add(IT_FIRE); add(IT_PASS); add(IT_CALIB);
+    add(IT_RENAME_PROF); add(IT_ADD_PROF); add(IT_DEL_PROF); add(IT_RESET_PROF);
     add(IT_BRIGHT); add(IT_VOLUME); add(IT_THEME); add(IT_DIM); add(IT_ANIM);
     add(IT_BTNAME); add(IT_PADDEV); add(IT_FORGET); add(IT_HELP); add(IT_FACTORY);
     if (launcherPart) add(IT_LAUNCHER);
@@ -384,6 +385,7 @@ static const char* itemLabel(ItemId i) {
         case IT_PASS:    return "Keys to PC";    case IT_CALIB: return "Calibrate knob";
         case IT_MATCH:   return "Match paddle to screen";
         case IT_RENAME_PROF: return "Rename profile"; case IT_RESET_PROF: return "Reset profile";
+        case IT_ADD_PROF: return "Add profile";      case IT_DEL_PROF: return "Delete profile";
         case IT_BRIGHT:  return "Brightness";    case IT_VOLUME: return "Sound";
         case IT_THEME:   return "Theme";         case IT_DIM: return "Screen dim";
         case IT_ANIM:    return "Sparkles";      case IT_BTNAME: return "Bluetooth name";
@@ -399,7 +401,9 @@ static void itemValue(ItemId i, char* b, size_t n) {
     Profile& p = prof();
     b[0] = 0;
     switch (i) {
-        case IT_PROFILE: snprintf(b, n, "%d %s", S.active + 1, p.name); break;
+        case IT_PROFILE: snprintf(b, n, "%d/%d %s", S.active + 1, S.count, p.name); break;
+        case IT_ADD_PROF: snprintf(b, n, "%d of %d", S.count, MAX_PROFILES); break;
+        case IT_DEL_PROF: snprintf(b, n, "%s", S.count > 1 ? p.name : ""); break;
         case IT_OUTPUT:  snprintf(b, n, "%s", OUT_NAMES[p.mode]); break;
         case IT_SENS:    if (p.mode == OUT_GAMEPAD) snprintf(b, n, "%d%%", p.sens); else snprintf(b, n, "%d", p.sens); break;
         case IT_DIR:     snprintf(b, n, "%s", p.invert ? "Reversed" : "Normal"); break;
@@ -426,7 +430,7 @@ static int wrap(int v, int d, int n) { return ((v + d) % n + n) % n; }
 static void itemAdjust(ItemId i, int d) {
     Profile& p = prof();
     switch (i) {
-        case IT_PROFILE: S.active = wrap(S.active, d, NUM_PROFILES); sResetOut = true; break;
+        case IT_PROFILE: S.active = wrap(S.active, d, S.count); sResetOut = true; break;
         case IT_OUTPUT:
             p.mode = wrap(p.mode, d, OUT_COUNT);
             if (p.mode == OUT_GAMEPAD && !S.padDevice) {
@@ -461,12 +465,15 @@ static void itemAdjust(ItemId i, int d) {
 enum TextTarget { TXT_BTNAME, TXT_PROFNAME };
 static TextTarget txtTarget;
 static char txtBuf[20];
-enum ConfirmWhat { CF_FORGET, CF_FACTORY, CF_RESET_PROF, CF_PADDEV };
+enum ConfirmWhat { CF_FORGET, CF_FACTORY, CF_RESET_PROF, CF_PADDEV, CF_DEL_PROF };
 static ConfirmWhat cfWhat;
 
-static void openText(TextTarget t) {
+static bool txtNewProfile = false;   // naming a just-added profile: start with an empty box
+static void openText(TextTarget t, bool newProfile = false) {
     txtTarget = t;
-    strlcpy(txtBuf, t == TXT_BTNAME ? S.btName : prof().name, t == TXT_BTNAME ? 20 : 12);
+    txtNewProfile = newProfile;
+    if (newProfile) txtBuf[0] = 0;
+    else strlcpy(txtBuf, t == TXT_BTNAME ? S.btName : prof().name, t == TXT_BTNAME ? 20 : 12);
     go(SCR_TEXT);
 }
 
@@ -478,6 +485,33 @@ static void exitMenu() {
     sfx(4);
 }
 
+// New profile = copy of the current one, so it starts from settings that already work.
+static void addProfile() {
+    if (S.count >= MAX_PROFILES) { toastf("Max %d profiles", MAX_PROFILES); sfx(2); return; }
+    Profile np = prof();
+    for (int k = 1; k < 100; k++) {                 // first free "Custom N" name
+        snprintf(np.name, sizeof(np.name), "Custom %d", k);
+        bool used = false;
+        for (int i = 0; i < S.count; i++) if (!strcmp(S.prof[i].name, np.name)) used = true;
+        if (!used) break;
+    }
+    S.prof[S.count] = np;
+    S.active = S.count++;
+    sResetOut = true;
+    markDirty(); buildMenu(); sfx(4);
+    openText(TXT_PROFNAME, true);                   // let them name it right away
+}
+
+static void deleteProfile() {
+    if (S.count <= 1) return;
+    for (int i = S.active; i < S.count - 1; i++) S.prof[i] = S.prof[i + 1];
+    S.count--;
+    memset(&S.prof[S.count], 0, sizeof(Profile));
+    if (S.active >= S.count) S.active = S.count - 1;
+    sResetOut = true;
+    markDirty(); buildMenu();
+}
+
 static void itemActivate(ItemId i) {
     switch (i) {
         case IT_CALIB:       go(SCR_CALIB); break;
@@ -485,6 +519,11 @@ static void itemActivate(ItemId i) {
         case IT_RENAME_PROF: openText(TXT_PROFNAME); break;
         case IT_BTNAME:      openText(TXT_BTNAME); break;
         case IT_RESET_PROF:  cfWhat = CF_RESET_PROF; go(SCR_CONFIRM); break;
+        case IT_ADD_PROF:    addProfile(); break;
+        case IT_DEL_PROF:
+            if (S.count <= 1) { toastf("Need at least 1 profile"); sfx(2); }
+            else { cfWhat = CF_DEL_PROF; go(SCR_CONFIRM); }
+            break;
         case IT_FORGET:      cfWhat = CF_FORGET; go(SCR_CONFIRM); break;
         case IT_PADDEV:      cfWhat = CF_PADDEV; go(SCR_CONFIRM); break;
         case IT_FACTORY:     cfWhat = CF_FACTORY; go(SCR_CONFIRM); break;
@@ -672,7 +711,7 @@ static void drawMatch(uint32_t now) {
 
 static void drawText(uint32_t now) {
     background(now);
-    header(txtTarget == TXT_BTNAME ? "Bluetooth name" : "Profile name");
+    header(txtTarget == TXT_BTNAME ? "Bluetooth name" : txtNewProfile ? "New profile" : "Profile name");
     cv.fillRoundRect(8, 34, cv.width() - 16, 30, 8, C_PANEL());
     cv.setFont(&fonts::FreeSansBold9pt7b);
     cv.setTextDatum(middle_left);
@@ -682,7 +721,12 @@ static void drawText(uint32_t now) {
     cv.setFont(&fonts::Font2);
     cv.setTextColor(C_DIM());
     cv.setTextDatum(top_left);
-    cv.drawString("Type a new name.", 12, 74);
+    if (txtNewProfile) {
+        char b[40];
+        cv.drawString("Name your new profile.", 12, 74);
+        snprintf(b, sizeof(b), "Cancel keeps \"%s\"", prof().name);
+        cv.drawString(b, 12, 90);
+    } else cv.drawString("Type a new name.", 12, 74);
     if (txtTarget == TXT_BTNAME) cv.drawString("Spinny restarts to apply it.", 12, 90);
     footer("ENTER save   DEL erase   ` cancel");
     push();
@@ -718,11 +762,16 @@ static void drawText(uint32_t now) {
 static void drawConfirm(uint32_t now) {
     background(now);
     header("Are you sure?");
-    const char* q1 = cfWhat == CF_FORGET ? "Forget all" : cfWhat == CF_FACTORY ? "Reset" :
+    static char delQ[24];
+    snprintf(delQ, sizeof(delQ), "%s?", prof().name);
+    const char* q1 = cfWhat == CF_DEL_PROF ? "Delete profile" :
+                     cfWhat == CF_FORGET ? "Forget all" : cfWhat == CF_FACTORY ? "Reset" :
                      cfWhat == CF_PADDEV ? (S.padDevice ? "Remove the" : "Add a") : "Reset this";
-    const char* q2 = cfWhat == CF_FORGET ? "paired PCs?" : cfWhat == CF_FACTORY ? "everything?" :
+    const char* q2 = cfWhat == CF_DEL_PROF ? delQ :
+                     cfWhat == CF_FORGET ? "paired PCs?" : cfWhat == CF_FACTORY ? "everything?" :
                      cfWhat == CF_PADDEV ? "gamepad?" : "profile?";
-    const char* sub = cfWhat == CF_FORGET ? "Then pair again." :
+    const char* sub = cfWhat == CF_DEL_PROF ? "Its settings go too." :
+                      cfWhat == CF_FORGET ? "Then pair again." :
                       cfWhat == CF_FACTORY ? "Wipes settings + pairing." :
                       cfWhat == CF_PADDEV ? "Re-pair needed afterwards." : "Back to its preset.";
     spinny(40, 74, 26, 0, 0, MOOD_CONFUSED, false);
@@ -740,7 +789,8 @@ static void drawConfirm(uint32_t now) {
     push();
 
     if (EDGE(enter)) {
-        if (cfWhat == CF_RESET_PROF) { prof() = presetProfile(S.active); markDirty(); buildMenu(); toastf("Profile reset"); go(SCR_MENU); }
+        if (cfWhat == CF_DEL_PROF) { char nm[12]; strlcpy(nm, prof().name, sizeof(nm)); deleteProfile(); toastf("Deleted %s", nm); go(SCR_MENU); }
+        else if (cfWhat == CF_RESET_PROF) { prof() = resetProfileFor(prof()); markDirty(); buildMenu(); toastf("Profile reset"); go(SCR_MENU); }
         else if (cfWhat == CF_FORGET) { hid::forgetAll(); delay(100); ESP.restart(); }
         else if (cfWhat == CF_PADDEV) {
             S.padDevice ^= 1;
@@ -788,9 +838,9 @@ static void homeKeys() {
     if (kNow.opt) {
         if (hit(';') || EDGE(up))  { stepSens(+1); optCombo = true; toastf(p.mode == OUT_GAMEPAD ? "Range %d%%" : "Sens %d", p.sens); sfx(0); }
         if (hit('.') || EDGE(dn))  { stepSens(-1); optCombo = true; toastf(p.mode == OUT_GAMEPAD ? "Range %d%%" : "Sens %d", p.sens); sfx(0); }
-        if (hit(',')) { S.active = wrap(S.active, -1, NUM_PROFILES); markDirty(); sResetOut = true; optCombo = true; toastf("Profile: %s", prof().name); sfx(4); }
-        if (hit('/')) { S.active = wrap(S.active, +1, NUM_PROFILES); markDirty(); sResetOut = true; optCombo = true; toastf("Profile: %s", prof().name); sfx(4); }
-        for (int i = 0; i < NUM_PROFILES; i++)
+        if (hit(',')) { S.active = wrap(S.active, -1, S.count); markDirty(); sResetOut = true; optCombo = true; toastf("Profile: %s", prof().name); sfx(4); }
+        if (hit('/')) { S.active = wrap(S.active, +1, S.count); markDirty(); sResetOut = true; optCombo = true; toastf("Profile: %s", prof().name); sfx(4); }
+        for (int i = 0; i < S.count; i++)
             if (hit('1' + i)) { S.active = i; markDirty(); sResetOut = true; optCombo = true; toastf("Profile: %s", prof().name); sfx(4); }
         if (hit('i')) { p.invert ^= 1; markDirty(); optCombo = true; toastf(p.invert ? "Reversed" : "Normal direction"); sfx(0); }
     }

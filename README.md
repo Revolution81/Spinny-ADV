@@ -88,18 +88,23 @@ You'll get a happy chime and hearts. After that, Spinny reconnects by itself whe
 | **OPT** (tap) | Open settings |
 | **OPT + ; / .** | Sensitivity up / down, live while you play |
 | **OPT + , / /** | Previous / next profile |
-| **OPT + 1…3** | Jump to profile 1–3 |
+| **OPT + 1…8** | Jump to profile 1–8 |
 | **OPT + i** | Reverse the knob direction |
 | **FN** (hold by itself) | *Clutch.* Knob movement isn't sent, so you can re-center the knob. |
 | Every other key | Typed on the PC. Enter = Start, 5 = Coin, 1 = 1P Start, Fn+\` = Esc, Fn + number row = F1–F12 |
 
 ### Profiles (each one keeps its own settings)
 
+Spinny comes with three:
+
 | # | Name | Acts as | Use it for |
 |---|---|---|---|
 | 1 | Arcade | Mouse spinner | MAME, and RetroArch's MAME / MAME 2003-Plus / FBNeo cores: Arkanoid, Arkanoid Returns, Tempest… |
 | 2 | NES | Mouse spinner | RetroArch NES cores with the Arkanoid (Vaus) controller |
 | 3 | Atari | Mouse spinner | Atari 2600 paddle games in RetroArch's Stella core: Kaboom!, Breakout, Warlords… |
+
+**Make your own:** in Settings, **Add profile** copies the profile you're on and asks for a name. Set it up for one game, then switch between profiles with OPT + , / or OPT + 1…8.
+**Delete profile** removes the current one after a confirmation. You can keep up to 8, and at least 1 always stays.
 
 Any profile can also act as **arrow keys** for games with no mouse support: Settings → **Acts as → Arrow keys**. Turning the knob then taps ← / →.
 
@@ -126,7 +131,7 @@ Do this once per profile.
 | Fire button | Mouse left/right, Pad A, Space, Left Ctrl, Z, X |
 | Keys to PC | Turns keyboard pass-through on or off |
 | Calibrate knob | Turn fully both ways, then press Enter |
-| Rename / Reset profile | — |
+| Rename / Add / Delete / Reset profile | Add copies the current profile. Reset goes back to the preset (custom profiles go back to Arcade's values). |
 | Brightness, Sound, Theme (Bubblegum, Mint, Sunset, Night), Screen dim, Sparkles | Look and feel |
 | Bluetooth name | Type a new name. Spinny restarts and you pair again. |
 | Gamepad device | Adds a gamepad to the Bluetooth device, which you'll need to re-pair after. It's off by default, so RetroArch won't treat Spinny as "Player 1's joypad". |

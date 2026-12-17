@@ -25,12 +25,14 @@ struct Profile {
     uint8_t  passthru;   // Cardputer keys act as a PC keyboard
 };
 
-static const int NUM_PROFILES = 3;   // Arcade, NES, Atari (any of them can act as arrow keys)
+static const int MAX_PROFILES = 8;      // user can add / delete profiles
+static const int PRESET_COUNT = 3;      // Arcade, NES, Atari
 
 struct Settings {
     uint16_t magic;
     uint8_t  active;
-    Profile  prof[NUM_PROFILES];
+    uint8_t  count;                // how many profiles are in use (1..MAX_PROFILES)
+    Profile  prof[MAX_PROFILES];
     uint16_t calMin, calMax;   // knob calibration in mV
     uint8_t  brightness;       // 1..5
     uint8_t  volume;           // 0..5 (0 = mute)
@@ -38,6 +40,16 @@ struct Settings {
     uint8_t  dim;              // index into DIM_SECS
     uint8_t  mascotAnim;       // 0/1 extra animation
     uint8_t  padDevice;        // 1 = also expose a gamepad (needs re-pair to change)
+    char     btName[20];
+};
+
+// Layout used by v1.5.1 (3 fixed profiles). Only read when upgrading.
+struct SettingsV7 {
+    uint16_t magic;
+    uint8_t  active;
+    Profile  prof[3];
+    uint16_t calMin, calMax;
+    uint8_t  brightness, volume, theme, dim, mascotAnim, padDevice;
     char     btName[20];
 };
 
@@ -51,7 +63,7 @@ struct SettingsV6 {
     char     btName[20];
 };
 
-static const uint16_t SETTINGS_MAGIC = 0x5B07;
+static const uint16_t SETTINGS_MAGIC = 0x5B08;
 static const uint16_t DIM_SECS[] = { 0, 30, 60, 120, 300 };
 static const char* const DIM_NAMES[] = { "Never", "30 s", "1 min", "2 min", "5 min" };
 static const int DIM_COUNT = 5;
@@ -72,25 +84,43 @@ inline void defaultSettings(Settings& s) {
     memset(&s, 0, sizeof(s));
     s.magic = SETTINGS_MAGIC;
     s.active = 0;
-    for (int i = 0; i < NUM_PROFILES; i++) s.prof[i] = presetProfile(i);
+    s.count = PRESET_COUNT;
+    for (int i = 0; i < PRESET_COUNT; i++) s.prof[i] = presetProfile(i);
     s.calMin = 40; s.calMax = 2460;
     s.brightness = 4; s.volume = 2; s.theme = 0; s.dim = 2; s.mascotAnim = 1; s.padDevice = 0;
     strcpy(s.btName, "Spinny");
 }
 
+// Copies the settings that every version has in common.
+template <class Old> inline void copyCommon(Settings& s, const Old& o) {
+    s.calMin = o.calMin; s.calMax = o.calMax;
+    s.brightness = o.brightness; s.volume = o.volume; s.theme = o.theme;
+    s.dim = o.dim; s.mascotAnim = o.mascotAnim; s.padDevice = o.padDevice;
+    memcpy(s.btName, o.btName, sizeof(s.btName));
+}
+
 inline void loadSettings(Settings& s) {
-    static uint8_t raw[sizeof(SettingsV6) > sizeof(Settings) ? sizeof(SettingsV6) : sizeof(Settings)];
+    static uint8_t raw[sizeof(Settings) + sizeof(SettingsV6)];
     Preferences p;
     p.begin("spinny", true);
     size_t n = p.getBytes("cfg", raw, sizeof(raw));
     p.end();
 
+    bool upgraded = false;
     if (n == sizeof(Settings) && ((Settings*)raw)->magic == SETTINGS_MAGIC) {
         memcpy(&s, raw, sizeof(s));
+    } else if (n == sizeof(SettingsV7) && ((SettingsV7*)raw)->magic == 0x5B07) {
+        // v1.5.1: Arcade, NES, Atari -> same three, now editable
+        SettingsV7 o; memcpy(&o, raw, sizeof(o));
+        memset(&s, 0, sizeof(s));
+        s.count = 3;
+        for (int i = 0; i < 3; i++) s.prof[i] = o.prof[i];
+        s.active = o.active < 3 ? o.active : 0;
+        copyCommon(s, o);
+        upgraded = true;
     } else if (n == sizeof(SettingsV6)) {
-        // Upgrade from v1.0-v1.5 (4 profiles), keeping everything the user tuned.
-        SettingsV6 o;
-        memcpy(&o, raw, sizeof(o));
+        // v1.0-v1.5 (4 profiles), keeping everything the user tuned
+        SettingsV6 o; memcpy(&o, raw, sizeof(o));
         bool ok = true;
         if (o.magic == 0x5B04) {                 // v1.3: knob direction was flipped in v1.4
             for (auto& q : o.prof) q.invert = 0;
@@ -107,23 +137,34 @@ inline void loadSettings(Settings& s) {
             arcade = o.prof[0]; nes = o.prof[1]; atari = o.prof[2];
             if (o.active > 2) o.active = 0;
         } else ok = false;
-
         if (ok) {
             memset(&s, 0, sizeof(s));
-            s.magic = SETTINGS_MAGIC;
-            s.active = o.active;
+            s.count = 3;
             s.prof[0] = arcade; s.prof[1] = nes; s.prof[2] = atari;
-            s.calMin = o.calMin; s.calMax = o.calMax;
-            s.brightness = o.brightness; s.volume = o.volume; s.theme = o.theme;
-            s.dim = o.dim; s.mascotAnim = o.mascotAnim; s.padDevice = o.padDevice;
-            memcpy(s.btName, o.btName, sizeof(s.btName));
-            Preferences w; w.begin("spinny", false); w.putBytes("cfg", &s, sizeof(s)); w.end();
+            s.active = o.active;
+            copyCommon(s, o);
+            upgraded = true;
         } else defaultSettings(s);
     } else {
         defaultSettings(s);
     }
-    if (s.active >= NUM_PROFILES) s.active = 0;
+    s.magic = SETTINGS_MAGIC;
+    if (s.count < 1 || s.count > MAX_PROFILES) { s.count = PRESET_COUNT; for (int i = 0; i < PRESET_COUNT; i++) s.prof[i] = presetProfile(i); }
+    for (int i = 0; i < s.count; i++) s.prof[i].name[sizeof(s.prof[i].name) - 1] = 0;
+    if (s.active >= s.count) s.active = 0;
     if (s.calMax <= s.calMin + 200) { s.calMin = 40; s.calMax = 2460; }
+    if (upgraded) { Preferences w; w.begin("spinny", false); w.putBytes("cfg", &s, sizeof(s)); w.end(); }
+}
+
+// What "Reset profile" goes back to: the matching preset by name, or Arcade's values for custom ones.
+inline Profile resetProfileFor(const Profile& cur) {
+    for (int i = 0; i < PRESET_COUNT; i++) {
+        Profile p = presetProfile(i);
+        if (!strcmp(p.name, cur.name)) return p;
+    }
+    Profile p = presetProfile(0);
+    strlcpy(p.name, cur.name, sizeof(p.name));
+    return p;
 }
 
 inline void saveSettings(const Settings& s) {
