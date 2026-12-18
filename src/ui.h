@@ -6,7 +6,6 @@ struct Theme {
     const char* name;
     uint32_t bg, bg2, panel, accent, accent2, body, text, dim, cheek;
 };
-static const int THEME_COUNT = 4;
 extern const Theme THEMES[THEME_COUNT];
 
 // What the screens need to know about the world

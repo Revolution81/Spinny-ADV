@@ -23,6 +23,7 @@
 #include "settings.h"
 #include "hidble.h"
 #include "ui.h"
+#include "match.h"
 
 // ---------------------------------------------------------------- config
 static const int      POT_PIN     = 1;     // G1, white Grove wire
@@ -42,7 +43,12 @@ static volatile bool  sClutch  = false;
 static volatile bool  sFire    = false;
 static volatile bool  sPaused  = true;  // no output while in menus / splash
 static volatile bool  sResetOut = true; // ask task to resync + release everything
-static volatile int32_t sInject = 0;    // mouse counts queued by the Match-paddle helper
+static Match paddle;
+static void cancelMatch() {
+    portENTER_CRITICAL(&mux);
+    paddle.cancel();
+    portEXIT_CRITICAL(&mux);
+}
 static uint8_t sPassMods = 0;
 static uint8_t sPassKeys[6] = { 0 };
 
@@ -104,8 +110,8 @@ static void knobTask(void*) {
         if (now - lastProbe > (present ? 2500u : 700u) && fabsf(speed) < 0.05f) {
             lastProbe = now;
             bool p = probeKnob();
-            filt = hyst = readMv(16);
-            if (p != present) { present = p; lastOutPos = calPos(hyst); acc = 0; }
+            // Preserve the dead band across idle probes to avoid a phantom step.
+            if (p != present) { filt = hyst = readMv(16); present = p; lastOutPos = calPos(hyst); acc = 0; }
             sPresent = present;
         }
 
@@ -144,14 +150,20 @@ static void knobTask(void*) {
             }
 
             // Match-paddle helper: send queued counts (works while the menu is open)
-            int32_t inj = sInject;
-            if (inj != 0 && hid::ready()) {
-                int c = constrain((int)inj, -127, 127);
+            bool ready = hid::ready();
+            portENTER_CRITICAL(&mux);
+            if (!ready && paddle.phase != Match::Idle) paddle.cancel();
+            auto report = paddle.next();
+            portEXIT_CRITICAL(&mux);
+            if (report.delta) {
+                int c = report.delta;
                 if (hid::mouse(0, P.axis ? 0 : c, P.axis ? c : 0)) {
-                    portENTER_CRITICAL(&mux); sInject -= c; portEXIT_CRITICAL(&mux);
+                    portENTER_CRITICAL(&mux);
+                    paddle.sent(report);
+                    portEXIT_CRITICAL(&mux);
                 }
                 lastOutPos = pos;
-            } else if (!sPaused && hid::ready()) {
+            } else if (!sPaused && ready) {
                 float dpos = pos - lastOutPos;
                 lastOutPos = pos;
                 bool clutch = sClutch || !present;
@@ -169,7 +181,7 @@ static void knobTask(void*) {
                 };
 
                 if (P.mode == OUT_MOUSE || P.mode == OUT_KEYS) {
-                    if (!clutch) {
+                    if (clutch) { acc = 0; } else {
                         acc += dpos * P.sens * dir;
                         if (P.edgeSync) {   // hold the paddle against the wall at the end stops
                             float step = max(1.0f, P.sens / 150.0f);
@@ -446,7 +458,9 @@ static void itemAdjust(ItemId i, int d) {
         case IT_SMOOTH: p.smooth = constrain(p.smooth + d, 0, 10); break;
         case IT_JITTER: p.jitter = constrain(p.jitter + d * 2, 0, 40); break;
         case IT_EDGE:   p.edgeSync ^= 1; break;
-        case IT_FIRE:   p.fire = wrap(p.fire, d, FIRE_COUNT); break;
+        case IT_FIRE:   do { p.fire = wrap(p.fire, d, FIRE_COUNT); }
+                      while (p.fire == FIRE_PAD_A && p.mode != OUT_GAMEPAD);
+                      break;
         case IT_PASS:   p.passthru ^= 1; break;
         case IT_BRIGHT: S.brightness = constrain(S.brightness + d, 1, 5); break;
         case IT_VOLUME: S.volume = constrain(S.volume + d, 0, 5); break;
@@ -640,13 +654,13 @@ static void drawCalib(uint32_t now) {
 
 // "Match paddle to screen": push the paddle to the left wall, let the user walk it to the
 // right wall with the arrow keys, and use the number of counts that took as the sensitivity.
-static void injectCounts(int32_t c) { portENTER_CRITICAL(&mux); sInject += c; portEXIT_CRITICAL(&mux); }
-
 static void drawMatch(uint32_t now) {
-    static int stage = 0;          // 0 = intro, 1 = walking right
-    static int32_t total = 0;
-    static uint32_t session = 0, lastStep = 0, heldSince = 0;
-    if (session != scrSince) { session = scrSince; stage = 0; total = 0; }
+    static uint32_t lastStep = 0, heldSince = 0;
+    portENTER_CRITICAL(&mux);
+    Match state = paddle;
+    portEXIT_CRITICAL(&mux);
+    bool stage = state.phase == Match::Walking;
+    int total = state.total;
 
     background(now);
     header("Match paddle");
@@ -662,7 +676,11 @@ static void drawMatch(uint32_t now) {
         cv.drawString("Connect to your PC", 86, 28);
         cv.drawString("first, then come", 86, 44);
         cv.drawString("back here.", 86, 60);
-    } else if (stage == 0) {
+    } else if (state.phase == Match::Homing) {
+        cv.drawString("Finding start...", 86, 28);
+        cv.drawString("Wait for controls", 86, 48);
+        cv.drawString("to appear.", 86, 64);
+    } else if (!stage) {
         cv.drawString("1. Start your game", 86, 28);
         cv.drawString("   so the paddle shows", 86, 44);
         cv.drawString("2. Press ENTER: it", 86, 62);
@@ -675,34 +693,43 @@ static void drawMatch(uint32_t now) {
         snprintf(b, sizeof(b), "%ld counts", (long)total);
         cv.drawString(b, 86, 84);
     }
-    footer(stage ? "/ right  , left  ENTER done  ` quit" : "ENTER start   ` cancel");
+    footer(state.phase == Match::Homing ? "` cancel" : stage ? "/ right  , left  ENTER done  ` quit" : "ENTER start   ` cancel");
     push();
 
-    if (EDGE(back) && !kNow.down['/'] && !kNow.down[',']) { injectCounts(-sInject); go(SCR_MENU); return; }
-    if (!ready) return;
-    if (stage == 0) {
-        if (EDGE(enter)) {
-            injectCounts(-6000);   // pin the paddle against the left wall
-            stage = 1; total = 0; sfx(4);
-        }
+    if (EDGE(back) && !kNow.down['/'] && !kNow.down[',']) {
+        cancelMatch(); go(SCR_MENU); return;
+    }
+    if (!ready) { cancelMatch(); return; }
+    if (state.phase == Match::Idle && EDGE(enter)) {
+        portENTER_CRITICAL(&mux);
+        paddle.start();
+        portEXIT_CRITICAL(&mux);
+        sfx(4);
         return;
     }
-    // walking: tap = small step, hold = speeds up
+    if (!stage) { heldSince = lastStep = now; return; }
     bool r = kNow.down['/'] || kNow.right, l = kNow.down[','] || kNow.left;
-    if ((r || l) && !(kPrev.down['/'] || kPrev.right || kPrev.down[','] || kPrev.left)) { heldSince = now; lastStep = 0; }
-    if (r || l) {
+    if (r == l) heldSince = now;
+    if (r != l && !EDGE(enter)) {
+        bool fresh = r ? !(kPrev.down['/'] || kPrev.right) : !(kPrev.down[','] || kPrev.left);
+        if (fresh) heldSince = now;
         uint32_t held = now - heldSince;
         int step = held > 2000 ? 60 : held > 800 ? 25 : 8;
-        if (now - lastStep >= 40) {
+        if (fresh || now - lastStep >= 40) {
             lastStep = now;
-            int d = r ? step : -step;
-            if (total + d < 0) d = -total;
-            total += d;
-            injectCounts(d);
+            portENTER_CRITICAL(&mux);
+            paddle.step(r ? step : -step);
+            portEXIT_CRITICAL(&mux);
         }
     }
-    if (EDGE(enter) && total > 20) {
-        prof().sens = constrain((int)total, 25, 8000);
+    if (EDGE(enter)) {
+        portENTER_CRITICAL(&mux);
+        bool save = paddle.canSave();
+        int value = paddle.total;
+        if (save) paddle.cancel();
+        portEXIT_CRITICAL(&mux);
+        if (!save) { toastf(state.pending ? "Wait, then press Enter" : "Minimum 25 counts"); return; }
+        prof().sens = value;
         markDirty(); sfx(1);
         toastf("Sensitivity set: %d", prof().sens);
         go(SCR_MENU);
@@ -923,7 +950,7 @@ void loop() {
         wasConnected = conn;
         sResetOut = true;
         if (conn) { sfx(1); ui::burst(58, 60, 14, 1); toastf("Hi PC! Ready to spin"); }
-        else      { sfx(2); toastf("Disconnected"); }
+        else      { cancelMatch(); sfx(2); toastf("Disconnected"); }
         lastActivity = now;
         if (dimmed) { dimmed = false; applyHardware(); }
     }

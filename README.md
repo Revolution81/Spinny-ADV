@@ -109,11 +109,11 @@ Spinny comes with three:
 Any profile can also act as **arrow keys** for games with no mouse support: Settings → **Acts as → Arrow keys**. Turning the knob then taps ← / →.
 
 **Match paddle to screen** (in Settings, for mouse profiles) sets the sensitivity for you, so you don't have to guess:
-1. Start the game so you can see the paddle, then open Settings → **Match paddle to screen** and press **Enter**. The paddle jumps to the left wall.
+1. Start the game so you can see the paddle, then open Settings → **Match paddle to screen** and press **Enter**. Wait for the movement controls to appear. Spinny first sends 8,000 counts toward the starting wall.
 2. Hold **/** to walk the paddle right. Tap it for small steps; holding speeds up. **,** moves it back.
-3. Press **Enter** when it touches the right wall. One full turn of the knob now moves the paddle exactly wall to wall in that game.
+3. Press **Enter** when it touches the right wall. Spinny saves the number of counts sent (25–8,000). For a vertical profile, use the top and bottom walls.
 
-Do this once per profile.
+Do this once per profile. If Bluetooth drops, reconnect and restart the measurement. Cancel with the backtick key to keep your previous sensitivity. A report already sent can still move the paddle.
 
 ### Everything in Settings (OPT)
 
@@ -128,7 +128,7 @@ Do this once per profile.
 | Smoothing | 0–10. Higher is smoother but adds a little lag. |
 | Jitter filter | Ignores tiny knob noise, in mV. Raise it if the paddle shivers. |
 | Edge sync | At the knob's end stops, keeps pushing the paddle into the wall, so the knob and paddle line up again by themselves. |
-| Fire button | Mouse left/right, Pad A, Space, Left Ctrl, Z, X |
+| Fire button | Mouse left/right, Pad A (gamepad mode only), Space, Left Ctrl, Z, X |
 | Keys to PC | Turns keyboard pass-through on or off |
 | Calibrate knob | Turn fully both ways, then press Enter |
 | Rename / Add / Delete / Reset profile | Add copies the current profile. Reset goes back to the preset (custom profiles go back to Arcade's values). |
@@ -225,6 +225,12 @@ The knob then drives the left stick's X axis, with fire on pad button A.
 > the `cp_clear`/`au_clear` values for your printer.
 
 ---
+
+## Regression checks
+
+Run `sh tests/check.sh` on Linux with g++ and the address and undefined behavior sanitizers.
+The checks simulate BLE report acceptance and flash storage. The build workflow runs them before building firmware.
+See [the hardware checklist](docs/verification.md) for the remaining device tests.
 
 ## Built with
 

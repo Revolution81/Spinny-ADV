@@ -66,6 +66,7 @@ struct SettingsV6 {
 static const uint16_t SETTINGS_MAGIC = 0x5B08;
 static const uint16_t DIM_SECS[] = { 0, 30, 60, 120, 300 };
 static const char* const DIM_NAMES[] = { "Never", "30 s", "1 min", "2 min", "5 min" };
+static const int THEME_COUNT = 4;
 static const int DIM_COUNT = 5;
 
 inline Profile presetProfile(int i) {
@@ -106,10 +107,12 @@ inline void loadSettings(Settings& s) {
     size_t n = p.getBytes("cfg", raw, sizeof(raw));
     p.end();
 
+    uint16_t magic = 0;
+    if (n >= sizeof(magic)) memcpy(&magic, raw, sizeof(magic));
     bool upgraded = false;
-    if (n == sizeof(Settings) && ((Settings*)raw)->magic == SETTINGS_MAGIC) {
+    if (n == sizeof(Settings) && magic == SETTINGS_MAGIC) {
         memcpy(&s, raw, sizeof(s));
-    } else if (n == sizeof(SettingsV7) && ((SettingsV7*)raw)->magic == 0x5B07) {
+    } else if (n == sizeof(SettingsV7) && magic == 0x5B07) {
         // v1.5.1: Arcade, NES, Atari -> same three, now editable
         SettingsV7 o; memcpy(&o, raw, sizeof(o));
         memset(&s, 0, sizeof(s));
@@ -121,6 +124,7 @@ inline void loadSettings(Settings& s) {
     } else if (n == sizeof(SettingsV6)) {
         // v1.0-v1.5 (4 profiles), keeping everything the user tuned
         SettingsV6 o; memcpy(&o, raw, sizeof(o));
+        for (auto& q : o.prof) q.name[sizeof(q.name) - 1] = 0;
         bool ok = true;
         if (o.magic == 0x5B04) {                 // v1.3: knob direction was flipped in v1.4
             for (auto& q : o.prof) q.invert = 0;
@@ -150,7 +154,25 @@ inline void loadSettings(Settings& s) {
     }
     s.magic = SETTINGS_MAGIC;
     if (s.count < 1 || s.count > MAX_PROFILES) { s.count = PRESET_COUNT; for (int i = 0; i < PRESET_COUNT; i++) s.prof[i] = presetProfile(i); }
-    for (int i = 0; i < s.count; i++) s.prof[i].name[sizeof(s.prof[i].name) - 1] = 0;
+    // Validate before the UI uses persisted values as array indices.
+    s.btName[sizeof(s.btName) - 1] = 0;
+    if (!s.btName[0]) strcpy(s.btName, "Spinny");
+    if (s.theme >= THEME_COUNT) s.theme = 0;
+    if (s.dim >= DIM_COUNT) s.dim = 2;
+    if (s.brightness < 1 || s.brightness > 5) s.brightness = 4;
+    if (s.volume > 5) s.volume = 2;
+    if (s.padDevice > 1) s.padDevice = 0;
+    for (int i = 0; i < s.count; ++i) {
+        Profile& q = s.prof[i];
+        q.name[sizeof(q.name) - 1] = 0;
+        if (q.mode >= OUT_COUNT || (q.mode == OUT_GAMEPAD && !s.padDevice)) q.mode = OUT_MOUSE;
+        if (q.fire >= FIRE_COUNT || (q.fire == FIRE_PAD_A && q.mode != OUT_GAMEPAD)) q.fire = FIRE_MOUSE_L;
+        if (q.mode == OUT_GAMEPAD) {
+            if (q.sens < 20 || q.sens > 100) q.sens = 100;
+        } else if (q.sens < 25 || q.sens > 8000) q.sens = 600;
+        if (q.smooth > 10) q.smooth = 4;
+        if (q.jitter > 40) q.jitter = 6;
+    }
     if (s.active >= s.count) s.active = 0;
     if (s.calMax <= s.calMin + 200) { s.calMin = 40; s.calMax = 2460; }
     if (upgraded) { Preferences w; w.begin("spinny", false); w.putBytes("cfg", &s, sizeof(s)); w.end(); }

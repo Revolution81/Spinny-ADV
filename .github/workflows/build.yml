@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Test match paddle and settings upgrades
+        run: sh tests/check.sh
       - name: Cache PlatformIO
         uses: actions/cache@v4
         with:
